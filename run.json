@@ -1,2 +1,2 @@
-{ "run": "mcx-3", "group": "MCX",
+{ "run": "mcx-4", "group": "MCX",
   "assets": ["ALUMINI","ALUMINIUM","COPPER","CRUDEOIL","CRUDEOILM","GOLD","GOLDM","LEAD","LEADMINI","NATGASMINI","NATURALGAS","NICKEL","SILVER","SILVERM","SILVERMIC","ZINC","ZINCMINI"] }
