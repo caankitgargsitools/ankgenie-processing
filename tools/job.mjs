@@ -14,13 +14,16 @@ const job = `${group}-${asset}`.toLowerCase().replace(/[^a-z0-9_.-]/g, "_");
 
 async function token() {
   const u = process.env.ACTIONS_ID_TOKEN_REQUEST_URL, t = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
-  const r = await fetch(`${u}&audience=ankgenie-study`, { headers: { authorization: `bearer ${t}` } });
-  if (!r.ok) throw new Error("no GitHub token");
-  return (await r.json()).value;
+  for (let k = 0; k < 6; k++) {
+    const r = await fetch(`${u}&audience=ankgenie-study`, { headers: { authorization: `bearer ${t}` } }).catch(() => null);
+    if (r?.ok) return (await r.json()).value;
+    await new Promise((s) => setTimeout(s, 5000 * (k + 1)));
+  }
+  throw new Error("no GitHub token");
 }
 async function door(body, tries = 6) {
   for (let k = 0; ; k++) {
-    const r = await fetch(DOOR, { method: "POST", headers: { "content-type": "application/json", "x-gh-oidc": await token() }, body: JSON.stringify(body) }).catch(() => null);
+    const r = await token().then((tk) => fetch(DOOR, { method: "POST", headers: { "content-type": "application/json", "x-gh-oidc": tk }, body: JSON.stringify(body) })).catch(() => null);
     if (r?.ok) return await r.json();
     if (k >= tries) throw new Error(`door ${body.action} failed (${r?.status ?? "network"})`);
     await new Promise((s) => setTimeout(s, 5000 * (k + 1)));
