@@ -1,0 +1,44 @@
+name: study
+# Runs the set-up study: one job per asset of run.json, all at once. Prices and the program are fetched at run time through
+# the desk's study door (GitHub OIDC, no stored key) and results go back to the desk's private store. Nothing is committed,
+# printed or kept as an artifact here.
+on:
+  push:
+    branches: [main]
+    paths: [run.json]
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: study
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.p.outputs.run }}
+      group: ${{ steps.p.outputs.group }}
+      assets: ${{ steps.p.outputs.assets }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: |
+          echo "run=$(jq -r .run run.json)" >> "$GITHUB_OUTPUT"
+          echo "group=$(jq -r .group run.json)" >> "$GITHUB_OUTPUT"
+          echo "assets=$(jq -c .assets run.json)" >> "$GITHUB_OUTPUT"
+  study:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        asset: ${{ fromJSON(needs.plan.outputs.assets) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/job.mjs "${{ needs.plan.outputs.run }}" "${{ needs.plan.outputs.group }}" "${{ matrix.asset }}"
