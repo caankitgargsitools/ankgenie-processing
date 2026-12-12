@@ -6,14 +6,18 @@ name: news
 # ankgenie-news), accepted only for this workflow on main and only for the four news-import actions. Logs: short counts only.
 #   backfill (by hand): the import's 90-day window — events in date shards, the DOC search in topic groups; parts already
 #            covered are skipped, a re-run picks up what is left.
-#   recent  (daily schedule, or by hand): the DOC search of the last few days up to now (nothing marked done).
+#   recent  (daily schedule, or by hand): the DOC search of the last few days up to now (nothing marked done), and GDELT's GKG
+#            files of those days (2 runners).
+#   gkg     (by hand): the article history from GDELT's GKG 15-minute files over the import's 90-day window, in date shards
+#            (12 Dec 2026: GDELT's search refuses these runners too, so the articles come from plain file downloads).
+#   gkg_dry (by hand): the same files read and counted, nothing sent to the desk (to size the filter).
 on:
   schedule:
     - cron: "37 1 * * *"
   workflow_dispatch:
     inputs:
       mode:
-        description: "backfill (the 90-day window) or recent (the last few days of the search)"
+        description: "backfill (90-day window: events + search), recent (last few days: search + GKG), gkg (90-day GKG articles), gkg_dry (GKG counted only)"
         default: "backfill"
       shards_ev:
         description: "Runners for GDELT's event files (date shards), 0-20 (backfill only)"
@@ -21,8 +25,11 @@ on:
       groups_doc:
         description: "Runners for GDELT's search (topic groups), 1-40"
         default: "24"
+      shards_gkg:
+        description: "gkg / gkg_dry: runners for GDELT's GKG files (date shards), 1-40"
+        default: "24"
       days:
-        description: "recent: days back from now, 1-30"
+        description: "recent: days back from now, 1-30 (gkg / gkg_dry: 0 = the whole 90-day window)"
         default: "3"
 permissions:
   contents: read
@@ -39,6 +46,7 @@ jobs:
       days: ${{ steps.p.outputs.days }}
       ev: ${{ steps.p.outputs.ev }}
       doc: ${{ steps.p.outputs.doc }}
+      gkg: ${{ steps.p.outputs.gkg }}
     steps:
       - id: p
         # inputs reach the shell only through env and are checked as plain words / numbers (never pasted into the script)
@@ -47,19 +55,23 @@ jobs:
           IN_EV: ${{ inputs.shards_ev }}
           IN_DOC: ${{ inputs.groups_doc }}
           IN_DAYS: ${{ inputs.days }}
+          IN_GKG: ${{ inputs.shards_gkg }}
           EVENT: ${{ github.event_name }}
         run: |
           num() { if [[ "$1" =~ ^[0-9]{1,2}$ ]]; then v=$((10#$1)); else v=$2; fi; (( v < $3 )) && v=$3; (( v > $4 )) && v=$4; echo "$v"; }
-          if [[ "$EVENT" == "schedule" ]]; then mode=recent; ev=0; doc=8; days=3
+          if [[ "$EVENT" == "schedule" ]]; then mode=recent; ev=0; doc=8; days=3; gkg=2
           else
-            if [[ "$IN_MODE" == "recent" ]]; then mode=recent; else mode=backfill; fi
-            ev=$(num "$IN_EV" 6 0 20); doc=$(num "$IN_DOC" 24 1 40); days=$(num "$IN_DAYS" 3 1 30)
-            [[ "$mode" == "recent" ]] && ev=0
+            case "$IN_MODE" in recent|gkg|gkg_dry) mode=$IN_MODE ;; *) mode=backfill ;; esac
+            ev=$(num "$IN_EV" 6 0 20); doc=$(num "$IN_DOC" 24 1 40); days=$(num "$IN_DAYS" 3 0 30); gkg=0
+            [[ "$mode" == "recent" ]] && { ev=0; gkg=2; (( days < 1 )) && days=1; }
+            [[ "$mode" == "backfill" && "$days" -lt 1 ]] && days=1
+            if [[ "$mode" == "gkg" || "$mode" == "gkg_dry" ]]; then ev=0; doc=0; gkg=$(num "$IN_GKG" 24 1 40); fi
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"; echo "days=$days" >> "$GITHUB_OUTPUT"
           if (( ev > 0 )); then echo "ev=$(seq 0 $((ev - 1)) | jq -sc 'length as $k | map({shard: ., shards: $k})')" >> "$GITHUB_OUTPUT"; else echo "ev=[]" >> "$GITHUB_OUTPUT"; fi
-          echo "doc=$(seq 0 $((doc - 1)) | jq -sc 'length as $k | map({group: ., groups: $k})')" >> "$GITHUB_OUTPUT"
-          echo "mode $mode, $ev event shards, $doc search groups, $days days"
+          if (( doc > 0 )); then echo "doc=$(seq 0 $((doc - 1)) | jq -sc 'length as $k | map({group: ., groups: $k})')" >> "$GITHUB_OUTPUT"; else echo "doc=[]" >> "$GITHUB_OUTPUT"; fi
+          if (( gkg > 0 )); then echo "gkg=$(seq 0 $((gkg - 1)) | jq -sc 'length as $k | map({shard: ., shards: $k})')" >> "$GITHUB_OUTPUT"; else echo "gkg=[]" >> "$GITHUB_OUTPUT"; fi
+          echo "mode $mode, $ev event shards, $doc search groups, $gkg GKG shards, $days days"
   events:
     needs: plan
     if: needs.plan.outputs.ev != '[]'
@@ -82,6 +94,7 @@ jobs:
         run: node tools/news.mjs --part ev --shard "$SHARD" --shards "$SHARDS"
   search:
     needs: plan
+    if: needs.plan.outputs.doc != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
@@ -103,3 +116,30 @@ jobs:
         run: |
           if [[ "$MODE" == "recent" ]]; then node tools/news.mjs --part doc --recent "$DAYS" --group "$GROUP" --groups "$GROUPS"
           else node tools/news.mjs --part doc --shard "doc$GROUP" --group "$GROUP" --groups "$GROUPS"; fi
+  gkg:
+    needs: plan
+    if: needs.plan.outputs.gkg != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 40
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.gkg) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: GDELT GKG files, shard ${{ matrix.shard }} of ${{ matrix.shards }}
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          DAYS: ${{ needs.plan.outputs.days }}
+        run: |
+          args=(--part gkg --shard "$SHARD" --shards "$SHARDS")
+          [[ "$MODE" == "recent" ]] && args+=(--recent "$DAYS")
+          [[ "$MODE" != "recent" && "$DAYS" -gt 0 ]] && args+=(--recent "$DAYS")
+          [[ "$MODE" == "gkg_dry" ]] && args+=(--dry)
+          node --max-old-space-size=6144 tools/news.mjs "${args[@]}"
