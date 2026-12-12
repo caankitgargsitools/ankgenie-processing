@@ -1,0 +1,105 @@
+name: news
+# The desk's news import: public news data (GDELT's 15-minute event files and its DOC search) read on GitHub's runners — each
+# runner its own address, so GDELT's search doesn't refuse it as it refuses the desk's shared server — and sent to the desk in
+# checked batches. The program is NOT in this repository: tools/news.mjs fetches it at run time through the desk's study door
+# (GitHub OIDC, audience ankgenie-news-pack; no stored key) and it talks to the desk with its own GitHub token (audience
+# ankgenie-news), accepted only for this workflow on main and only for the four news-import actions. Logs: short counts only.
+#   backfill (by hand): the import's 90-day window — events in date shards, the DOC search in topic groups; parts already
+#            covered are skipped, a re-run picks up what is left.
+#   recent  (daily schedule, or by hand): the DOC search of the last few days up to now (nothing marked done).
+on:
+  schedule:
+    - cron: "37 1 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "backfill (the 90-day window) or recent (the last few days of the search)"
+        default: "backfill"
+      shards_ev:
+        description: "Runners for GDELT's event files (date shards), 0-20 (backfill only)"
+        default: "6"
+      groups_doc:
+        description: "Runners for GDELT's search (topic groups), 1-40"
+        default: "24"
+      days:
+        description: "recent: days back from now, 1-30"
+        default: "3"
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: news
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.p.outputs.mode }}
+      days: ${{ steps.p.outputs.days }}
+      ev: ${{ steps.p.outputs.ev }}
+      doc: ${{ steps.p.outputs.doc }}
+    steps:
+      - id: p
+        # inputs reach the shell only through env and are checked as plain words / numbers (never pasted into the script)
+        env:
+          IN_MODE: ${{ inputs.mode }}
+          IN_EV: ${{ inputs.shards_ev }}
+          IN_DOC: ${{ inputs.groups_doc }}
+          IN_DAYS: ${{ inputs.days }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          num() { if [[ "$1" =~ ^[0-9]{1,2}$ ]]; then v=$((10#$1)); else v=$2; fi; (( v < $3 )) && v=$3; (( v > $4 )) && v=$4; echo "$v"; }
+          if [[ "$EVENT" == "schedule" ]]; then mode=recent; ev=0; doc=8; days=3
+          else
+            if [[ "$IN_MODE" == "recent" ]]; then mode=recent; else mode=backfill; fi
+            ev=$(num "$IN_EV" 6 0 20); doc=$(num "$IN_DOC" 24 1 40); days=$(num "$IN_DAYS" 3 1 30)
+            [[ "$mode" == "recent" ]] && ev=0
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"; echo "days=$days" >> "$GITHUB_OUTPUT"
+          if (( ev > 0 )); then echo "ev=$(seq 0 $((ev - 1)) | jq -sc 'length as $k | map({shard: ., shards: $k})')" >> "$GITHUB_OUTPUT"; else echo "ev=[]" >> "$GITHUB_OUTPUT"; fi
+          echo "doc=$(seq 0 $((doc - 1)) | jq -sc 'length as $k | map({group: ., groups: $k})')" >> "$GITHUB_OUTPUT"
+          echo "mode $mode, $ev event shards, $doc search groups, $days days"
+  events:
+    needs: plan
+    if: needs.plan.outputs.ev != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.ev) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: GDELT events, shard ${{ matrix.shard }} of ${{ matrix.shards }}
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
+        run: node tools/news.mjs --part ev --shard "$SHARD" --shards "$SHARDS"
+  search:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 40
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.doc) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: GDELT search, topic group ${{ matrix.group }} of ${{ matrix.groups }}
+        env:
+          GROUP: ${{ matrix.group }}
+          GROUPS: ${{ matrix.groups }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          DAYS: ${{ needs.plan.outputs.days }}
+        run: |
+          if [[ "$MODE" == "recent" ]]; then node tools/news.mjs --part doc --recent "$DAYS" --group "$GROUP" --groups "$GROUPS"
+          else node tools/news.mjs --part doc --shard "doc$GROUP" --group "$GROUP" --groups "$GROUPS"; fi
