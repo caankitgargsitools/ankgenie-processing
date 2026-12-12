@@ -1,5 +1,10 @@
 #!/usr/bin/env node
-// One study job on a GitHub runner: node tools/job.mjs <run> <group> <asset>
+// One study job on a GitHub runner: node tools/job.mjs <run> <group> <asset> [slice i/n | join n]
+//   slice i/n: stage 1 only, over slice i of n of the strategy library; uploads <job>.s1.<i>of<n>.tgz (12 Dec 2026: crypto's
+//              1-minute years ran past GitHub's 6-hour job limit in one job, run crypto-1)
+//   join n:    reads back the asset's n stage-1 slices of this run, joins them, then runs stages 2, 3, desk and combo
+//   (none):    every stage in this job, as before
+// The later stages run one by one and the results are uploaded after each (a job cut off keeps what it finished).
 // Gets a GitHub OIDC token (audience ankgenie-study), fetches the private program pack and this asset's price files through
 // the desk's study door into the runner's temp folder, runs the study, and uploads the results back to the private store.
 // Prints nothing but short status lines: no link, no price, no result goes into this public log.
@@ -7,10 +12,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-const [run, group, asset] = process.argv.slice(2);
+const [run, group, asset, mode, modeArg] = process.argv.slice(2);
+const slice = mode === "slice" && /^\d{1,2}\/\d{1,2}$/.test(String(modeArg)) ? modeArg : null;
+const join = mode === "join" && /^\d{1,2}$/.test(String(modeArg)) ? Number(modeArg) : 0;
+if (mode && !slice && !join) { console.log("bad mode"); process.exit(1); }
 const DOOR = "https://umryzxusbdttbcshkajt.supabase.co/functions/v1/study-door";
 const TMP = process.env.RUNNER_TEMP || "/tmp", W = path.join(TMP, "study"), say = (m) => console.log(`[${asset}] ${m}`);
-const job = `${group}-${asset}`.toLowerCase().replace(/[^a-z0-9_.-]/g, "_");
+const job = `${group}-${asset}`.toLowerCase().replace(/[^a-z0-9_-]/g, "_");
+const sliceName = (i, n) => `${job}.s1.${i}of${n}.tgz`;
+const noteJob = slice ? `${job}.s1.${slice.replace("/", "of")}` : job;
 
 async function token() {
   const u = process.env.ACTIONS_ID_TOKEN_REQUEST_URL, t = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
@@ -46,7 +56,7 @@ async function put(file, name) {
   }
   throw new Error("upload failed");
 }
-const note = (state, msg = "") => door({ action: "note", run, job, state, msg }).catch(() => {});
+const note = (state, msg = "") => door({ action: "note", run, job: noteJob, state, msg }).catch(() => {});
 
 try {
   await note("started");
@@ -73,14 +83,33 @@ try {
   }
   say(`inputs ready (${n} files${plan.prep ? " + public prices" : ""})`);
   const t0 = Date.now();
-  try {
-    execFileSync(process.execPath, [path.join(W, "pack/tools/study/run.mjs"), "--group", group, "--stage", "all", "--lib", "lib", "--assets", asset, "--workers", "4", "--shards", "4", "--out", out],
-      { env, stdio: ["ignore", fs.openSync(logf, "a"), fs.openSync(logf, "a")], maxBuffer: 1 << 30 });
-  } catch { say("study run ended with an error (log uploaded privately)"); }
+  const study = (stage, extra = []) => execFileSync(process.execPath, [path.join(W, "pack/tools/study/run.mjs"), "--group", group, "--stage", stage, "--lib", "lib", "--assets", asset, "--workers", "4", "--shards", "4", "--out", out, ...extra],
+    { env, stdio: ["ignore", fs.openSync(logf, "a"), fs.openSync(logf, "a")], maxBuffer: 1 << 30 });
+  const upload = async (name) => { execFileSync("tar", ["-czf", path.join(W, "res.tgz"), "-C", W, "out", "run.log"]); await put(path.join(W, "res.tgz"), name); };
+  let bad = 0;
+  if (slice) {
+    try { study("1", ["--slice", slice]); } catch { bad++; say("stage 1 slice ended with an error (log uploaded privately)"); }
+    const [i, n] = slice.split("/");
+    await upload(sliceName(i, n));
+  } else {
+    if (join) {
+      // the other jobs' slices of this asset, unpacked over this job's folder (each holds only its own s1 files)
+      for (let i = 0; i < join; i++) {
+        const { url } = await door({ action: "get", run, name: sliceName(i, join) });
+        const f = path.join(W, `slice${i}.tgz`), d = path.join(W, `slice${i}`);
+        await get(url, f); fs.mkdirSync(d, { recursive: true }); execFileSync("tar", ["-xzf", f, "-C", d]);
+        fs.cpSync(path.join(d, "out"), out, { recursive: true });
+      }
+      say(`${join} stage-1 slices read back`);
+    }
+    for (const stage of join ? ["2", "3", "desk", "combo"] : ["1", "2", "3", "desk", "combo"]) {
+      try { study(stage, join && stage === "2" ? ["--join", String(join)] : []); } catch { bad++; say(`stage ${stage} ended with an error (log uploaded privately)`); }
+      await upload(`${job}.tgz`);
+      say(`stage ${stage} done (${((Date.now() - t0) / 60000).toFixed(1)} min), stored privately`);
+    }
+  }
   const mins = ((Date.now() - t0) / 60000).toFixed(1);
-  execFileSync("tar", ["-czf", path.join(W, "res.tgz"), "-C", W, "out", "run.log"]);
-  await put(path.join(W, "res.tgz"), `${job}.tgz`);
-  await note("done", `${mins} min`);
+  await note(bad ? "errors" : "done", `${mins} min`);
   say(`done in ${mins} min, results stored privately`);
 } catch (e) {
   await note("failed", String(e.message).slice(0, 200));

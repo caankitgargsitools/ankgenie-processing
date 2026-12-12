@@ -1,7 +1,8 @@
 name: study
 # Runs the set-up study: one job per run × asset of run.json, 20 at a time. Prices and the program are fetched at run time through
 # the desk's study door (GitHub OIDC, no stored key) and results go back to the desk's private store. Nothing is committed,
-# printed or kept as an artifact here.
+# printed or kept as an artifact here. A run entry with "slices": n (12 Dec 2026) splits each asset's stage 1 over n jobs
+# (strategy slices), then one job per asset joins them and runs stages 2, 3, desk and combo.
 on:
   push:
     branches: [main]
@@ -18,14 +19,42 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       jobs: ${{ steps.p.outputs.jobs }}
+      slices: ${{ steps.p.outputs.slices }}
+      joins: ${{ steps.p.outputs.joins }}
     steps:
       - uses: actions/checkout@v4
       - id: p
-        # run.json = {run, group, assets} or {runs: [{run, group, assets}, …]} → one job per run × asset
+        # run.json = {run, group, assets[, slices]} or {runs: [{run, group, assets[, slices]}, …]} → one job per run × asset (+ its
+        # stage-1 slices when slices > 1; slices 2–64)
         run: |
-          echo "jobs=$(jq -c '(.runs // [.]) | [.[] | . as $r | $r.assets[] | {run: $r.run, group: $r.group, asset: .}]' run.json)" >> "$GITHUB_OUTPUT"
+          echo "jobs=$(jq -c '(.runs // [.]) | [.[] | select((.slices // 1) <= 1) | . as $r | $r.assets[] | {run: $r.run, group: $r.group, asset: .}]' run.json)" >> "$GITHUB_OUTPUT"
+          echo "joins=$(jq -c '(.runs // [.]) | [.[] | select((.slices // 1) > 1 and (.slices // 1) <= 64) | . as $r | $r.assets[] | {run: $r.run, group: $r.group, asset: ., join: ($r.slices | tostring)}]' run.json)" >> "$GITHUB_OUTPUT"
+          echo "slices=$(jq -c '(.runs // [.]) | [.[] | select((.slices // 1) > 1 and (.slices // 1) <= 64) | . as $r | $r.assets[] as $a | range(0; $r.slices) | {run: $r.run, group: $r.group, asset: $a, slice: "\(.)/\($r.slices)"}]' run.json)" >> "$GITHUB_OUTPUT"
+          echo "$(jq '(.runs // [.]) | map(.assets | length) | add' run.json) asset jobs, $(jq '(.runs // [.]) | map((.assets | length) * (if (.slices // 1) > 1 then .slices else 0 end)) | add' run.json) slice jobs"
+  slice:
+    needs: plan
+    if: needs.plan.outputs.slices != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.slices) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - env:
+          RUN: ${{ matrix.run }}
+          GROUP: ${{ matrix.group }}
+          ASSET: ${{ matrix.asset }}
+          SLICE: ${{ matrix.slice }}
+        run: node tools/job.mjs "$RUN" "$GROUP" "$ASSET" slice "$SLICE"
   study:
     needs: plan
+    if: needs.plan.outputs.jobs != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
@@ -43,3 +72,26 @@ jobs:
           GROUP: ${{ matrix.group }}
           ASSET: ${{ matrix.asset }}
         run: node tools/job.mjs "$RUN" "$GROUP" "$ASSET"
+  join:
+    # each sliced asset: its stage-1 slices joined, then stages 2, 3, desk and combo (also when a slice failed: the job then
+    # stops at the missing slice and says so)
+    needs: [plan, slice]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.joins != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.joins) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - env:
+          RUN: ${{ matrix.run }}
+          GROUP: ${{ matrix.group }}
+          ASSET: ${{ matrix.asset }}
+          JOIN: ${{ matrix.join }}
+        run: node tools/job.mjs "$RUN" "$GROUP" "$ASSET" join "$JOIN"
