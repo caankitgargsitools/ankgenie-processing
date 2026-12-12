@@ -53,16 +53,29 @@ try {
   const { url } = await door({ action: "pack" });
   await get(url, path.join(W, "pack.tgz"));
   execFileSync("tar", ["-xzf", path.join(W, "pack.tgz"), "-C", W]);
-  const data = path.join(W, "data"), sub = group === "MCX" ? "lab_mcx" : group.toLowerCase();
-  const { files } = await door({ action: "links", asset });
-  if (!files?.length) throw new Error("no price files");
-  for (const f of files) await get(f.url, path.join(data, sub, asset, `${f.kind}.json.gz`));
-  say(`inputs ready (${files.length} files)`);
-  const out = path.join(W, "out"), logf = path.join(W, "run.log");
+  const data = path.join(W, "data"), out = path.join(W, "out"), logf = path.join(W, "run.log");
+  const env = { ...process.env, STUDY_DATA: data, STUDY_COSTS: path.join(W, "pack/desk_costs.mjs"), STUDY_CACHE: path.join(W, "cache") };
+  fs.writeFileSync(logf, "");
+  // what to fetch: the pack's own plan (tools/study/inputs.mjs), else the asset's lab files (the first MCX runs)
+  const plan = fs.existsSync(path.join(W, "pack/tools/study/inputs.mjs"))
+    ? JSON.parse(execFileSync(process.execPath, [path.join(W, "pack/tools/study/inputs.mjs"), group, asset], { env }).toString())
+    : { reqs: [{ links: { asset }, dir: `${group === "MCX" ? "lab_mcx" : group.toLowerCase()}/${asset}`, need: true }], prep: null };
+  let n = 0;
+  for (const q of plan.reqs) {
+    const { files } = await door({ action: "links", ...q.links });
+    if (!files?.length && q.need) throw new Error("no price files");
+    for (const f of files ?? []) if (!q.only || q.only.includes(f.kind)) { await get(f.url, path.join(data, q.dir, `${f.kind}.json.gz`)); n++; }
+  }
+  if (plan.prep) {
+    // public market data the pack fetches itself (crypto: Binance's 1-minute klines); its lines go to the private log only
+    try { execFileSync(process.execPath, plan.prep.map((x, i) => (i === 0 ? x : x.includes("/") ? path.join(data, x) : x)), { env, cwd: data, stdio: ["ignore", fs.openSync(logf, "a"), fs.openSync(logf, "a")], maxBuffer: 1 << 30 }); }
+    catch { throw new Error("public price download failed"); }
+  }
+  say(`inputs ready (${n} files${plan.prep ? " + public prices" : ""})`);
   const t0 = Date.now();
   try {
-    execFileSync(process.execPath, [path.join(W, "pack/tools/study/run.mjs"), "--group", group, "--stage", "all", "--lib", "lib", "--assets", asset, "--workers", "4", "--out", out],
-      { env: { ...process.env, STUDY_DATA: data, STUDY_COSTS: path.join(W, "pack/desk_costs.mjs"), STUDY_CACHE: path.join(W, "cache") }, stdio: ["ignore", fs.openSync(logf, "w"), fs.openSync(logf, "a")], maxBuffer: 1 << 30 });
+    execFileSync(process.execPath, [path.join(W, "pack/tools/study/run.mjs"), "--group", group, "--stage", "all", "--lib", "lib", "--assets", asset, "--workers", "4", "--shards", "4", "--out", out],
+      { env, stdio: ["ignore", fs.openSync(logf, "a"), fs.openSync(logf, "a")], maxBuffer: 1 << 30 });
   } catch { say("study run ended with an error (log uploaded privately)"); }
   const mins = ((Date.now() - t0) / 60000).toFixed(1);
   execFileSync("tar", ["-czf", path.join(W, "res.tgz"), "-C", W, "out", "run.log"]);

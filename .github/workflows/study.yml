@@ -1,5 +1,5 @@
 name: study
-# Runs the set-up study: one job per asset of run.json, all at once. Prices and the program are fetched at run time through
+# Runs the set-up study: one job per run × asset of run.json, 20 at a time. Prices and the program are fetched at run time through
 # the desk's study door (GitHub OIDC, no stored key) and results go back to the desk's private store. Nothing is committed,
 # printed or kept as an artifact here.
 on:
@@ -17,16 +17,13 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
-      run: ${{ steps.p.outputs.run }}
-      group: ${{ steps.p.outputs.group }}
-      assets: ${{ steps.p.outputs.assets }}
+      jobs: ${{ steps.p.outputs.jobs }}
     steps:
       - uses: actions/checkout@v4
       - id: p
+        # run.json = {run, group, assets} or {runs: [{run, group, assets}, …]} → one job per run × asset
         run: |
-          echo "run=$(jq -r .run run.json)" >> "$GITHUB_OUTPUT"
-          echo "group=$(jq -r .group run.json)" >> "$GITHUB_OUTPUT"
-          echo "assets=$(jq -c .assets run.json)" >> "$GITHUB_OUTPUT"
+          echo "jobs=$(jq -c '(.runs // [.]) | [.[] | . as $r | $r.assets[] | {run: $r.run, group: $r.group, asset: .}]' run.json)" >> "$GITHUB_OUTPUT"
   study:
     needs: plan
     runs-on: ubuntu-latest
@@ -35,10 +32,14 @@ jobs:
       fail-fast: false
       max-parallel: 20
       matrix:
-        asset: ${{ fromJSON(needs.plan.outputs.assets) }}
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node tools/job.mjs "${{ needs.plan.outputs.run }}" "${{ needs.plan.outputs.group }}" "${{ matrix.asset }}"
+      - env:
+          RUN: ${{ matrix.run }}
+          GROUP: ${{ matrix.group }}
+          ASSET: ${{ matrix.asset }}
+        run: node tools/job.mjs "$RUN" "$GROUP" "$ASSET"
