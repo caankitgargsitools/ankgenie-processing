@@ -1,3 +1,3 @@
 { "runs": [
-  { "run": "mcx-6", "group": "MCX", "assets": ["ALUMINI","ALUMINIUM","COPPER","CRUDEOIL","CRUDEOILM","GOLD","GOLDM","LEAD","LEADMINI","NATGASMINI","NATURALGAS","NICKEL","SILVER","SILVERM","SILVERMIC","ZINC","ZINCMINI"] }
+  {"run": "crypto-3a", "group": "CRYPTO", "slices": 64, "assets": ["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD"]}
 ] }
