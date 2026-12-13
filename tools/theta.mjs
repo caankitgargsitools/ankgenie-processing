@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One run of a private options history test on a GitHub runner: node tools/theta.mjs <run>   (run = theta-gap-<n>)
+// One run of a private options history test on a GitHub runner: node tools/theta.mjs <run> [grid <job> <jobs>]   (run = theta-gap-<n>)
 // Gets a GitHub OIDC token (audience ankgenie-theta-pack), fetches the PRIVATE program (one file) through the desk's study
 // door and checks its sha256, fetches the two coins' price files and a public volatility index through the same door, runs
 // the program in the runner's temp folder and uploads its results back to the private store. Nothing private is in this
@@ -15,6 +15,9 @@ const run = process.argv[2];
 const say = (m) => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 if (!/^theta-gap-\d{1,3}$/.test(String(run))) { say("bad run name"); process.exit(1); }
+// grid mode (13 Dec 2026): job j of n parallel jobs, its result uploaded as grid-<j>.json.gz
+const grid = process.argv[3] === "grid", job = Number(process.argv[4]), jobs = Number(process.argv[5]);
+if (grid && !(Number.isInteger(job) && Number.isInteger(jobs) && job >= 0 && job < jobs && jobs <= 64)) { say("bad job"); process.exit(1); }
 
 async function token() {
   const u = process.env.ACTIONS_ID_TOKEN_REQUEST_URL, t = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
@@ -59,8 +62,8 @@ try {
   say("program ready");
   const m = await import(pathToFileURL(file).href);
   const t0 = Date.now();
-  const res = await m.run({ files, dvol, say });
-  const { url: up } = await door({ action: "theta_put", run, name: "results.json.gz" });
+  const res = grid ? await m.runGrid({ files, dvol, job, jobs, say, budgetMs: 270 * 60000 }) : await m.run({ files, dvol, say });
+  const { url: up } = await door({ action: "theta_put", run, name: grid ? `grid-${job}.json.gz` : "results.json.gz" });
   const body = zlib.gzipSync(Buffer.from(JSON.stringify(res)));
   for (let k = 1; ; k++) {
     const r = await fetch(up, { method: "PUT", headers: { "content-type": "application/gzip", "x-upsert": "true" }, body }).catch(() => null);

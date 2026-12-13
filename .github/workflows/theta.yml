@@ -3,12 +3,16 @@ name: theta
 # through the desk's study door (GitHub OIDC, audience ankgenie-theta-pack; no stored key), with the price files and a public
 # volatility index it needs, and uploads its results back to the desk's private store. Nothing is committed, printed or kept
 # as an artifact here; the log has short status and count lines only.
+# "jobs" (13 Dec 2026): 0 = the single test as before; n > 0 = n parallel jobs of the program's grid mode (job 0 … n-1).
 on:
   workflow_dispatch:
     inputs:
       run:
         description: "Run number (results go under theta-gap-<n>)"
         default: "1"
+      jobs:
+        description: "Parallel grid jobs (0 = the single test)"
+        default: "0"
 permissions:
   contents: read
   id-token: write
@@ -16,18 +20,40 @@ concurrency:
   group: theta
   cancel-in-progress: false
 jobs:
-  test:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    outputs:
+      list: ${{ steps.p.outputs.list }}
+    steps:
+      - id: p
+        env:
+          IN_JOBS: ${{ inputs.jobs }}
+        run: |
+          if [[ "$IN_JOBS" =~ ^[0-9]{1,2}$ ]]; then n=$((10#$IN_JOBS)); else echo "bad jobs"; exit 1; fi
+          if (( n > 64 )); then echo "at most 64 jobs"; exit 1; fi
+          if (( n == 0 )); then echo 'list=["single"]' >> "$GITHUB_OUTPUT"; else echo "list=$(seq 0 $((n-1)) | jq -cs 'map(tostring)')" >> "$GITHUB_OUTPUT"; fi
+  test:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.list) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
       - name: History test
-        # the input reaches the shell only through env and is checked as a plain number
+        # the inputs reach the shell only through env and are checked as plain numbers
         env:
           IN_RUN: ${{ inputs.run }}
+          IN_JOBS: ${{ inputs.jobs }}
+          JOB: ${{ matrix.job }}
         run: |
           if [[ "$IN_RUN" =~ ^[0-9]{1,3}$ ]]; then n=$((10#$IN_RUN)); else echo "bad run number"; exit 1; fi
-          node --max-old-space-size=6144 tools/theta.mjs "theta-gap-$n"
+          if [[ "$JOB" == "single" ]]; then node --max-old-space-size=6144 tools/theta.mjs "theta-gap-$n"; exit; fi
+          if [[ "$JOB" =~ ^[0-9]{1,2}$ && "$IN_JOBS" =~ ^[0-9]{1,2}$ ]]; then :; else echo "bad job"; exit 1; fi
+          node --max-old-space-size=6144 tools/theta.mjs "theta-gap-$n" grid "$JOB" "$((10#$IN_JOBS))"
