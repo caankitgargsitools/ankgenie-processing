@@ -57,8 +57,23 @@ async function put(file, name) {
   throw new Error("upload failed");
 }
 const note = (state, msg = "") => door({ action: "note", run, job: noteJob, state, msg }).catch(() => {});
+/** Is this result file already in the private store? The door answers 404 for a name it doesn't hold (13 Dec 2026: a run
+ *  pushed again re-runs only the slices it lacks). Unsure after a few tries → false (the slice runs again). */
+async function stored(name) {
+  for (let k = 0; k < 4; k++) {
+    const r = await token().then((tk) => fetch(DOOR, { method: "POST", headers: { "content-type": "application/json", "x-gh-oidc": tk }, body: JSON.stringify({ action: "get", run, name }) })).catch(() => null);
+    if (r?.ok) return !!(await r.json().catch(() => ({})))?.url;
+    if (r?.status === 404) return false;
+    await new Promise((s) => setTimeout(s, 5000 * (k + 1)));
+  }
+  return false;
+}
 
 try {
+  if (slice) {
+    const [i, n] = slice.split("/");
+    if (await stored(sliceName(i, n))) { say("slice already stored"); process.exit(0); }
+  }
   await note("started");
   const { url } = await door({ action: "pack" });
   await get(url, path.join(W, "pack.tgz"));
