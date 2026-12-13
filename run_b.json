@@ -1,26 +1,25 @@
 {
  "runs": [
   {
-   "run": "fxm-1",
+   "run": "fxm-2",
    "group": "FXM",
    "slices": 2,
    "opts": {
-    "from": "2023-12"
+    "from": "2025-08",
+    "s1cap": 60
    },
    "assets": [
-    "EURUSD",
-    "USDJPY",
-    "GBPUSD",
+    "AUDJPY",
     "AUDUSD",
-    "USDCAD",
-    "USDCHF",
-    "NZDUSD",
+    "CHFJPY",
     "EURJPY",
+    "EURUSD",
     "GBPJPY",
-    "EURGBP",
-    "AUDJPY"
+    "GBPUSD",
+    "NZDUSD",
+    "USDJPY"
    ]
   }
  ],
- "try": 3
+ "try": 4
 }
