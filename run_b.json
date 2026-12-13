@@ -1,0 +1,4 @@
+{ "runs": [
+  {"run": "fxm-1", "group": "FXM", "slices": 2, "opts": {"from": "2023-12"},
+   "assets": ["EURUSD", "USDJPY", "GBPUSD", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD", "EURJPY", "GBPJPY", "EURGBP", "AUDJPY"]}
+] }
