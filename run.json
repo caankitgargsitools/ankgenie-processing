@@ -1,3 +1,6 @@
 { "runs": [
-  {"run": "nse-2", "group": "NSE", "stage": "combo", "assets": ["AXISBANK", "BAJFINANCE", "BHARTIARTL", "ICICIBANK", "INFY", "ITC", "LT", "MARUTI", "MM", "RELIANCE", "SBIN", "SUNPHARMA", "TATASTEEL", "TCS", "TMPV"]}
+  {"run": "desk-2", "group": "MCX", "stage": "desk", "assets": ["GOLD", "GOLDM", "SILVER", "SILVERM", "SILVERMIC", "COPPER", "ZINC", "ALUMINIUM", "NATGASMINI", "NATURALGAS", "CRUDEOIL", "CRUDEOILM"]},
+  {"run": "desk-2", "group": "CRYPTO", "stage": "desk", "assets": ["SOLUSD", "ETHUSD", "BTCUSD", "XRPUSD"]},
+  {"run": "desk-2", "group": "NSE", "stage": "desk", "assets": ["LT", "RELIANCE", "SBIN"]},
+  {"run": "idx-1", "group": "IDX", "assets": ["MIDCPNIFTY", "NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "NIFTYNXT50"]}
 ] }
