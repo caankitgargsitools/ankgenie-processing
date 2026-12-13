@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// One study job on a GitHub runner: node tools/job.mjs <run> <group> <asset> [slice i/n | join n]
+// One study job on a GitHub runner: node tools/job.mjs <run> <group> <asset> [slice i/n | join n | combo]
 //   slice i/n: stage 1 only, over slice i of n of the strategy library; uploads <job>.s1.<i>of<n>.tgz (12 Dec 2026: crypto's
 //              1-minute years ran past GitHub's 6-hour job limit in one job, run crypto-1)
 //   join n:    reads back the asset's n stage-1 slices of this run, joins them, then runs stages 2, 3, desk and combo
+//   combo:     reads back the asset's joined result <job>.tgz of this run and runs the combination stage again on it, then
+//              stores the updated <job>.tgz (13 Dec 2026: a combo stage that ended with an error is re-run on its own)
 //   (none):    every stage in this job, as before
 // The later stages run one by one and the results are uploaded after each (a job cut off keeps what it finished).
 // Gets a GitHub OIDC token (audience ankgenie-study), fetches the private program pack and this asset's price files through
@@ -15,12 +17,13 @@ import { execFileSync } from "node:child_process";
 const [run, group, asset, mode, modeArg] = process.argv.slice(2);
 const slice = mode === "slice" && /^\d{1,2}\/\d{1,2}$/.test(String(modeArg)) ? modeArg : null;
 const join = mode === "join" && /^\d{1,2}$/.test(String(modeArg)) ? Number(modeArg) : 0;
-if (mode && !slice && !join) { console.log("bad mode"); process.exit(1); }
+const combo = mode === "combo";
+if (mode && !slice && !join && !combo) { console.log("bad mode"); process.exit(1); }
 const DOOR = "https://umryzxusbdttbcshkajt.supabase.co/functions/v1/study-door";
 const TMP = process.env.RUNNER_TEMP || "/tmp", W = path.join(TMP, "study"), say = (m) => console.log(`[${asset}] ${m}`);
 const job = `${group}-${asset}`.toLowerCase().replace(/[^a-z0-9_-]/g, "_");
 const sliceName = (i, n) => `${job}.s1.${i}of${n}.tgz`;
-const noteJob = slice ? `${job}.s1.${slice.replace("/", "of")}` : job;
+const noteJob = slice ? `${job}.s1.${slice.replace("/", "of")}` : combo ? `${job}.combo` : job;
 
 async function token() {
   const u = process.env.ACTIONS_ID_TOKEN_REQUEST_URL, t = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
@@ -80,7 +83,17 @@ try {
   execFileSync("tar", ["-xzf", path.join(W, "pack.tgz"), "-C", W]);
   const data = path.join(W, "data"), out = path.join(W, "out"), logf = path.join(W, "run.log");
   const env = { ...process.env, STUDY_DATA: data, STUDY_COSTS: path.join(W, "pack/desk_costs.mjs"), STUDY_CACHE: path.join(W, "cache") };
-  fs.writeFileSync(logf, "");
+  if (combo) {
+    // the asset's stored result of this run (its out/ folder and log) under this job's folder; the combo stage's old output
+    // (if any) taken away so the stage runs again
+    const r = await door({ action: "get", run, name: `${job}.tgz` }).catch(() => null);
+    if (!r?.url) throw new Error("no stored result for this asset");
+    await get(r.url, path.join(W, "prev.tgz"));
+    execFileSync("tar", ["-xzf", path.join(W, "prev.tgz"), "-C", W]);
+    fs.rmSync(path.join(out, group, "combo"), { recursive: true, force: true });
+    if (!fs.existsSync(logf)) fs.writeFileSync(logf, "");
+    say("stored result read back");
+  } else fs.writeFileSync(logf, "");
   // what to fetch: the pack's own plan (tools/study/inputs.mjs), else the asset's lab files (the first MCX runs)
   const plan = fs.existsSync(path.join(W, "pack/tools/study/inputs.mjs"))
     ? JSON.parse(execFileSync(process.execPath, [path.join(W, "pack/tools/study/inputs.mjs"), group, asset], { env }).toString())
@@ -117,7 +130,7 @@ try {
       }
       say(`${join} stage-1 slices read back`);
     }
-    for (const stage of join ? ["2", "3", "desk", "combo"] : ["1", "2", "3", "desk", "combo"]) {
+    for (const stage of combo ? ["combo"] : join ? ["2", "3", "desk", "combo"] : ["1", "2", "3", "desk", "combo"]) {
       try { study(stage, join && stage === "2" ? ["--join", String(join)] : []); } catch { bad++; say(`stage ${stage} ended with an error (log uploaded privately)`); }
       await upload(`${job}.tgz`);
       say(`stage ${stage} done (${((Date.now() - t0) / 60000).toFixed(1)} min), stored privately`);
