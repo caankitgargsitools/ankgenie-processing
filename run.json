@@ -1,4 +1,3 @@
 { "runs": [
-  {"run": "crypto-3a", "group": "CRYPTO", "stage": "combo", "assets": ["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD"]},
-  {"run": "crypto-3c", "group": "CRYPTO", "slices": 64, "assets": ["LTCUSD", "DOGEUSD"]}
+  {"run": "nse-2", "group": "NSE", "stage": "combo", "assets": ["AXISBANK", "BAJFINANCE", "BHARTIARTL", "ICICIBANK", "INFY", "ITC", "LT", "MARUTI", "MM", "RELIANCE", "SBIN", "SUNPHARMA", "TATASTEEL", "TCS", "TMPV"]}
 ] }
