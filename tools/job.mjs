@@ -121,6 +121,7 @@ try {
     for (const f of files ?? []) if (!q.only || q.only.includes(f.kind)) { await get(f.url, path.join(data, q.dir, `${f.kind}.json.gz`)); n++; }
   }
   if (plan.prep) {
+    fs.mkdirSync(data, { recursive: true }); // a group with no Lab files (BN, FXM, FNO) has no data folder yet (13 Dec 2026)
     // public market data the pack fetches itself (crypto: Binance's 1-minute klines); its lines go to the private log only
     try { execFileSync(process.execPath, plan.prep.map((x, i) => (i === 0 ? x : x.includes("/") ? path.join(data, x) : x)), { env, cwd: data, stdio: ["ignore", fs.openSync(logf, "a"), fs.openSync(logf, "a")], maxBuffer: 1 << 30 }); }
     catch { throw new Error("public price download failed"); }
