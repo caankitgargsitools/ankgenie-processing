@@ -1,0 +1,10 @@
+{ "runs": [
+  {"run": "tv17-1", "group": "MCX", "opts": {"lib": "lib_tv17", "skip": "desk"},
+   "assets": ["ALUMINI", "ALUMINIUM", "COPPER", "CRUDEOIL", "CRUDEOILM", "GOLD", "GOLDM", "LEAD", "LEADMINI", "NATGASMINI", "NATURALGAS", "NICKEL", "SILVER", "SILVERM", "SILVERMIC", "ZINC", "ZINCMINI"]},
+  {"run": "tv17-1", "group": "NSE", "opts": {"lib": "lib_tv17", "skip": "desk"},
+   "assets": ["ADANIENT", "ADANIPORTS", "ASIANPAINT", "AXISBANK", "BAJAJFINSV", "BAJFINANCE", "BHARTIARTL", "COALINDIA", "HCLTECH", "HDFCBANK", "HDFCLIFE", "HINDUNILVR", "ICICIBANK", "INFY", "ITC", "JSWSTEEL", "KOTAKBANK", "LT", "MARUTI", "MM", "NTPC", "ONGC", "POWERGRID", "RELIANCE", "SBILIFE", "SBIN", "SUNPHARMA", "TATASTEEL", "TCS", "TITAN", "TMPV", "ULTRACEMCO", "WIPRO"]},
+  {"run": "tv17-1", "group": "FX", "opts": {"lib": "lib_tv17", "skip": "desk"}, "assets": ["EURINR", "GBPINR", "JPYINR", "USDINR"]},
+  {"run": "tv17-1", "group": "IDX", "opts": {"lib": "lib_tv17", "skip": "desk"}, "assets": ["NIFTY", "FINNIFTY"]},
+  {"run": "tv17-1", "group": "CRYPTO", "slices": 2, "opts": {"lib": "lib_tv17", "skip": "desk", "s1cap": 60},
+   "assets": ["ADAUSD", "AVAXUSD", "BNBUSD", "BTCUSD", "DOGEUSD", "ETHUSD", "LINKUSD", "LTCUSD", "SOLUSD", "XRPUSD"]}
+] }

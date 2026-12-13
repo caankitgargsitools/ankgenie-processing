@@ -9,7 +9,7 @@
 //              under this run (13 Dec 2026: the desk stage re-run alone, so a run name of its own, e.g. "desk-2")
 //   (none):    every stage in this job, as before
 // STUDY_OPTS (13 Dec 2026, from run.json's "opts"): {"types": "15,60,D", "agg": 15, "lib": "tv17", "s1cap": 60, "from": "2024-01"}
-// — candle types of stage 1, the base merged into N-minute bars, a named strategy subset, the per-strategy cap in minutes, and the
+// ("skip": "desk" or "desk,combo" leaves those stages out of a full / join job, e.g. a strategy-subset run) — candle types of stage 1, the base merged into N-minute bars, a named strategy subset, the per-strategy cap in minutes, and the
 // first month of a public download. Each value is checked here; anything else is refused.
 // The later stages run one by one and the results are uploaded after each (a job cut off keeps what it finished).
 // Gets a GitHub OIDC token (audience ankgenie-study), fetches the private program pack and this asset's price files through
@@ -29,9 +29,9 @@ export function optsArgs(text) {
   let o = {};
   try { o = text ? JSON.parse(text) : {}; } catch { return null; }
   if (!o || typeof o !== "object" || Array.isArray(o)) return null;
-  const args = [], ok = { types: /^[0-9DHAR,]{1,60}$/, agg: /^(1|5|15|30|60)$/, lib: /^[A-Za-z0-9_]{1,40}$/, s1cap: /^\d{1,3}$/, from: /^20\d{2}-(0[1-9]|1[0-2])$/ };
-  for (const [k, v] of Object.entries(o)) { if (!ok[k] || !ok[k].test(String(v))) return null; if (k !== "from" && k !== "lib") args.push(`--${k}`, String(v)); }
-  return { args, lib: o.lib ? String(o.lib) : "lib", from: o.from ? String(o.from) : null };
+  const args = [], ok = { types: /^[0-9DHAR,]{1,60}$/, agg: /^(1|5|15|30|60)$/, lib: /^[A-Za-z0-9_]{1,40}$/, skip: /^(desk|combo)(,(desk|combo))?$/, s1cap: /^\d{1,3}$/, from: /^20\d{2}-(0[1-9]|1[0-2])$/ };
+  for (const [k, v] of Object.entries(o)) { if (!ok[k] || !ok[k].test(String(v))) return null; if (k !== "from" && k !== "lib" && k !== "skip") args.push(`--${k}`, String(v)); }
+  return { args, lib: o.lib ? String(o.lib) : "lib", from: o.from ? String(o.from) : null, skip: o.skip ? String(o.skip).split(",") : [] };
 }
 const OPTS = optsArgs(process.env.STUDY_OPTS ?? "");
 if (!OPTS) { console.log("bad opts"); process.exit(1); }
@@ -146,7 +146,7 @@ try {
       }
       say(`${join} stage-1 slices read back`);
     }
-    for (const stage of combo ? ["combo"] : deskOnly ? ["desk"] : join ? ["2", "3", "desk", "combo"] : ["1", "2", "3", "desk", "combo"]) {
+    for (const stage of combo ? ["combo"] : deskOnly ? ["desk"] : (join ? ["2", "3", "desk", "combo"] : ["1", "2", "3", "desk", "combo"]).filter((x) => !OPTS.skip.includes(x))) {
       try { study(stage, join && stage === "2" ? ["--join", String(join)] : []); } catch { bad++; say(`stage ${stage} ended with an error (log uploaded privately)`); }
       await upload(`${job}.tgz`);
       say(`stage ${stage} done (${((Date.now() - t0) / 60000).toFixed(1)} min), stored privately`);
