@@ -13,11 +13,17 @@ on:
       jobs:
         description: "Parallel grid jobs (0 = the single test)"
         default: "0"
+      mode:
+        description: "grid or more (the program's second list)"
+        default: "grid"
+      limit:
+        description: "At most this many settings a job (0 = all; a smoke run)"
+        default: "0"
 permissions:
   contents: read
   id-token: write
 concurrency:
-  group: theta
+  group: theta-${{ inputs.mode || 'grid' }}
   cancel-in-progress: false
 jobs:
   plan:
@@ -51,9 +57,12 @@ jobs:
         env:
           IN_RUN: ${{ inputs.run }}
           IN_JOBS: ${{ inputs.jobs }}
+          IN_MODE: ${{ inputs.mode }}
+          IN_LIMIT: ${{ inputs.limit }}
           JOB: ${{ matrix.job }}
         run: |
           if [[ "$IN_RUN" =~ ^[0-9]{1,3}$ ]]; then n=$((10#$IN_RUN)); else echo "bad run number"; exit 1; fi
           if [[ "$JOB" == "single" ]]; then node --max-old-space-size=6144 tools/theta.mjs "theta-gap-$n"; exit; fi
-          if [[ "$JOB" =~ ^[0-9]{1,2}$ && "$IN_JOBS" =~ ^[0-9]{1,2}$ ]]; then :; else echo "bad job"; exit 1; fi
-          node --max-old-space-size=6144 tools/theta.mjs "theta-gap-$n" grid "$JOB" "$((10#$IN_JOBS))"
+          if [[ "$JOB" =~ ^[0-9]{1,2}$ && "$IN_JOBS" =~ ^[0-9]{1,2}$ && "$IN_LIMIT" =~ ^[0-9]{1,5}$ ]]; then :; else echo "bad job"; exit 1; fi
+          if [[ "$IN_MODE" != "grid" && "$IN_MODE" != "more" ]]; then echo "bad mode"; exit 1; fi
+          node --max-old-space-size=6144 tools/theta.mjs "theta-gap-$n" "$IN_MODE" "$JOB" "$((10#$IN_JOBS))" "$((10#$IN_LIMIT))"
