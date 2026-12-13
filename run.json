@@ -1,3 +1,3 @@
 { "runs": [
-  {"run": "crypto-3a", "group": "CRYPTO", "slices": 64, "assets": ["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD"]}
+  {"run": "crypto-3b", "group": "CRYPTO", "slices": 64, "assets": ["BNBUSD", "ADAUSD", "AVAXUSD", "LINKUSD"]}
 ] }
