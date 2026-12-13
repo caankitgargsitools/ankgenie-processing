@@ -1,7 +1,7 @@
 {
  "runs": [
   {
-   "run": "fno-1",
+   "run": "fno-2",
    "group": "FNO",
    "assets": [
     "360ONE",
@@ -191,6 +191,5 @@
     "ZYDUSLIFE"
    ]
   }
- ],
- "try": 2
+ ]
 }
