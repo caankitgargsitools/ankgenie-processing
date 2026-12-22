@@ -1,1 +1,0 @@
-{ "runs": [ {"run": "tv17-2", "group": "IDX", "opts": {"lib": "lib_tv17", "skip": "desk"}, "assets": ["BANKNIFTY", "MIDCPNIFTY"]} ] }
